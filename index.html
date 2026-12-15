@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#10141d">
+    <title>Hardcore Minesweeper</title>
+    <link rel="stylesheet" href="./style.css">
+  </head>
+  <body>
+    <main class="app">
+      <header class="topbar">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true">✦</span>
+          <div>
+            <p class="eyebrow">THE CLASSIC, REWIRED</p>
+            <h1>Hardcore <span>Minesweeper</span></h1>
+          </div>
+        </div>
+        <label class="mode-picker">
+          <span>MODE</span>
+          <select id="difficulty" aria-label="Game mode">
+            <option value="classic">Classic</option>
+            <option value="multi">Multi-Mine</option>
+            <option value="fog">Fog of War</option>
+          </select>
+        </label>
+      </header>
+
+      <section class="game-shell" aria-label="Minesweeper game">
+        <div class="game-header">
+          <div class="stat">
+            <span class="stat-icon mine-icon" aria-hidden="true">◆</span>
+            <div><span class="stat-label">MINES LEFT</span><strong id="mine-count">000</strong></div>
+          </div>
+          <button id="restart" class="restart" type="button" aria-label="Start a new game">↻</button>
+          <div class="stat timer-stat">
+            <span class="stat-icon" aria-hidden="true">◷</span>
+            <div><span class="stat-label">TIME</span><strong id="timer">000</strong></div>
+          </div>
+        </div>
+
+        <div class="board-wrap">
+          <canvas id="board" aria-label="Minesweeper board" role="application"></canvas>
+          <div id="overlay" class="overlay" hidden>
+            <div class="overlay-card">
+              <span id="overlay-icon" class="overlay-icon">✦</span>
+              <h2 id="overlay-title">You made it.</h2>
+              <p id="overlay-message">Every mine accounted for.</p>
+              <button id="play-again" class="primary-button" type="button">Play again</button>
+            </div>
+          </div>
+        </div>
+
+        <footer class="game-footer">
+          <p id="status" aria-live="polite">Left click to reveal · Right click to flag</p>
+          <button id="hint" class="hint-button" type="button">
+            <span aria-hidden="true">◎</span> AI probability hint
+          </button>
+        </footer>
+      </section>
+
+      <p class="page-note">A little luck. A lot of nerve.</p>
+    </main>
+    <script type="module" src="./src/ui/renderer.js"></script>
+  </body>
+</html>
