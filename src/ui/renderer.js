@@ -1,5 +1,6 @@
-import { Board, MODES } from "../engine/board.js";
+import { Board, BOARD_SIZES, MODES } from "../engine/board.js";
 import { attachProbabilityHint } from "../solver/ai_solver.js";
+import { SoundManager } from "../audio/sound.js";
 
 const canvas = document.querySelector("#board");
 const context = canvas.getContext("2d");
@@ -8,13 +9,16 @@ const mineCount = document.querySelector("#mine-count");
 const timerDisplay = document.querySelector("#timer");
 const status = document.querySelector("#status");
 const hintButton = document.querySelector("#hint");
+const soundButton = document.querySelector("#sound-toggle");
+const touchActionButton = document.querySelector("#touch-action");
+const sizeButtons = [...document.querySelectorAll(".size-option")];
 const overlay = document.querySelector("#overlay");
 const boardWrap = document.querySelector(".board-wrap");
 const recordsDialog = document.querySelector("#records-dialog");
 const recordsList = document.querySelector("#records-list");
 const recordsMessage = document.querySelector("#records-message");
-const tileSize = 34;
-const gap = 3;
+let cellSize = 34;
+let gap = 3;
 const RECORDS_STORAGE_KEY = "hardcore-mines.records.v1";
 const EXPLOSION_DURATION = 950;
 const CHAIN_PULSE_DURATION = 300;
@@ -27,10 +31,17 @@ const palette = {
   flag: "#ffb84c",
   mine: "#ff6570"
 };
-let board = new Board(modeSelect.value);
+let boardSize = "medium";
+let board = new Board(modeSelect.value, boardSize);
 let cursor = null;
 let elapsed = 0;
 let timerId = null;
+let touchAction = "reveal";
+let touchPressTimer = null;
+let touchClickResetTimer = null;
+let suppressTouchClick = false;
+let activeTouchPress = false;
+let ignoreContextMenuUntil = 0;
 let chordHighlights = new Set();
 let chordHighlightTimer = null;
 let explosion = null;
@@ -41,6 +52,10 @@ let lossTimers = [];
 function setStatus(message) {
   status.textContent = message;
 }
+
+const soundManager = new SoundManager(soundButton, error => {
+  setStatus(error.message);
+});
 
 function emptyRecordBook() {
   return Object.fromEntries(Object.keys(MODES).map(mode => [mode, []]));
@@ -79,12 +94,14 @@ function readRecordBook() {
         Number.isInteger(record.time) &&
         record.time > 0 &&
         (record.mode === undefined || record.mode === MODES[mode].label) &&
+        (record.size === undefined || Object.values(BOARD_SIZES).some(size => size.label === record.size)) &&
         typeof record.completedAt === "string" &&
         /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(record.completedAt);
       if (!valid) skippedInvalidRecords = true;
       return valid;
     }).map(record => ({
       mode: MODES[mode].label,
+      size: record.size || BOARD_SIZES.medium.label,
       time: record.time,
       completedAt: record.completedAt
     })).sort((a, b) => a.time - b.time || a.completedAt.localeCompare(b.completedAt));
@@ -141,10 +158,19 @@ function renderRecordBook(messageOverride = null) {
         const time = document.createElement("span");
         time.className = "record-time";
         time.textContent = `${record.time} sec`;
+        const details = document.createElement("div");
+        details.className = "record-details";
+        const meta = document.createElement("div");
+        meta.className = "record-meta";
+        const size = document.createElement("span");
+        size.className = "record-size";
+        size.textContent = record.size;
         const date = document.createElement("time");
         date.className = "record-date";
         date.textContent = record.completedAt;
-        entry.append(rank, time, date);
+        meta.append(size, date);
+        details.append(time, meta);
+        entry.append(rank, details);
         entries.append(entry);
       });
       section.append(entries);
@@ -160,7 +186,7 @@ function formatCompletionDate(date) {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
-function saveWinningRecord(mode, time) {
+function saveWinningRecord(mode, size, time) {
   if (!Number.isInteger(time) || time <= 0) {
     const error = "A local record requires a completion time greater than zero.";
     setRecordsMessage(error, true);
@@ -173,7 +199,12 @@ function saveWinningRecord(mode, time) {
     setStatus(error);
     return false;
   }
-  records[mode].push({ mode: MODES[mode].label, time, completedAt: formatCompletionDate(new Date()) });
+  records[mode].push({
+    mode: MODES[mode].label,
+    size: BOARD_SIZES[size].label,
+    time,
+    completedAt: formatCompletionDate(new Date())
+  });
   records[mode].sort((a, b) => a.time - b.time || a.completedAt.localeCompare(b.completedAt));
   records[mode] = records[mode].slice(0, 5);
   try {
@@ -196,6 +227,18 @@ function updateCounters() {
   timerDisplay.textContent = String(elapsed).padStart(3, "0");
 }
 
+function updateSizeButtons() {
+  for (const button of sizeButtons) {
+    button.setAttribute("aria-pressed", String(button.dataset.size === boardSize));
+  }
+}
+
+function updateTouchAction() {
+  const flagAction = touchAction === "flag";
+  touchActionButton.textContent = `Action: ${flagAction ? "Flag" : "Reveal"}`;
+  touchActionButton.setAttribute("aria-pressed", String(flagAction));
+}
+
 function startTimer() {
   if (timerId !== null) return;
   timerId = window.setInterval(() => {
@@ -209,13 +252,24 @@ function stopTimer() {
   timerId = null;
 }
 
-function resetGame(mode = modeSelect.value) {
+function resetGame(mode = modeSelect.value, size = boardSize) {
   stopTimer();
   clearChordHighlights();
   clearLossEffects();
-  board = new Board(mode);
+  if (touchPressTimer !== null) window.clearTimeout(touchPressTimer);
+  touchPressTimer = null;
+  activeTouchPress = false;
+  if (touchClickResetTimer !== null) window.clearTimeout(touchClickResetTimer);
+  touchClickResetTimer = null;
+  suppressTouchClick = false;
+  ignoreContextMenuUntil = 0;
+  boardSize = size;
+  board = new Board(mode, boardSize);
   cursor = null;
   elapsed = 0;
+  touchAction = "reveal";
+  updateTouchAction();
+  updateSizeButtons();
   overlay.hidden = true;
   hintButton.disabled = false;
   setStatus(mode === "multi"
@@ -228,11 +282,18 @@ function resetGame(mode = modeSelect.value) {
 }
 
 function resizeCanvas() {
-  const width = board.width * tileSize + (board.width - 1) * gap;
-  const height = board.height * tileSize + (board.height - 1) * gap;
+  const boardStyle = window.getComputedStyle(boardWrap);
+  const horizontalPadding = Number.parseFloat(boardStyle.paddingLeft) +
+    Number.parseFloat(boardStyle.paddingRight);
+  const availableWidth = Math.max(1, boardWrap.clientWidth - horizontalPadding);
+  gap = board.width >= 20 ? 2 : 3;
+  cellSize = Math.min(48, Math.max(8,
+    Math.floor((availableWidth - (board.width - 1) * gap) / board.width)));
+  const width = board.width * cellSize + (board.width - 1) * gap;
+  const height = board.height * cellSize + (board.height - 1) * gap;
   const dpr = window.devicePixelRatio || 1;
-  canvas.width = width * dpr;
-  canvas.height = height * dpr;
+  canvas.width = Math.round(width * dpr);
+  canvas.height = Math.round(height * dpr);
   canvas.style.width = `${width}px`;
   canvas.style.height = `${height}px`;
   context.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -240,8 +301,8 @@ function resizeCanvas() {
 }
 
 function drawCell(cell) {
-  const left = cell.x * (tileSize + gap);
-  const top = cell.y * (tileSize + gap);
+  const left = cell.x * (cellSize + gap);
+  const top = cell.y * (cellSize + gap);
   const revealed = cell.revealed;
   const fogged = MODES[board.mode].fog && (!cursor ||
     Math.max(Math.abs(cursor.x - cell.x), Math.abs(cursor.y - cell.y)) > 2);
@@ -249,7 +310,7 @@ function drawCell(cell) {
   context.strokeStyle = revealed ? "transparent" : palette.border;
   context.lineWidth = 1;
   context.beginPath();
-  context.roundRect(left, top, tileSize, tileSize, 5);
+  context.roundRect(left, top, cellSize, cellSize, Math.min(5, cellSize * .16));
   context.fill();
   if (!revealed) {
     context.stroke();
@@ -267,14 +328,14 @@ function drawCell(cell) {
   }
 
   if (cell.flagCount > 0) {
-    context.font = "16px sans-serif";
+    context.font = `${Math.max(7, cellSize * .52)}px sans-serif`;
     context.textAlign = "center";
     context.textBaseline = "middle";
-    context.fillText("🚩", left + tileSize / 2, top + tileSize / 2 + 1);
+    context.fillText("🚩", left + cellSize / 2, top + cellSize / 2 + 1);
     if (cell.flagCount > 1) {
       context.fillStyle = palette.flag;
-      context.font = "700 9px 'DM Mono', monospace";
-      context.fillText(String(cell.flagCount), left + tileSize - 7, top + 8);
+      context.font = `700 ${Math.max(5, cellSize * .26)}px 'DM Mono', monospace`;
+      context.fillText(String(cell.flagCount), left + cellSize - 6, top + 6);
     }
   } else if (revealed && cell.mines > 0) {
     const pulseStart = chainPulses.get(cell);
@@ -283,38 +344,40 @@ function drawCell(cell) {
       const alpha = Math.sin(progress * Math.PI) * .32;
       context.fillStyle = `rgba(255, 62, 75, ${alpha})`;
       context.beginPath();
-      context.roundRect(left, top, tileSize, tileSize, 5);
+      context.roundRect(left, top, cellSize, cellSize, Math.min(5, cellSize * .16));
       context.fill();
     }
     context.fillStyle = palette.mine;
-    context.font = "700 16px sans-serif";
+    context.font = `700 ${Math.max(7, cellSize * .48)}px sans-serif`;
     context.textAlign = "center";
     context.textBaseline = "middle";
-    context.fillText("◆", left + tileSize / 2, top + tileSize / 2);
+    context.fillText("◆", left + cellSize / 2, top + cellSize / 2);
   } else if (revealed && cell.adjacent > 0 && !fogged) {
     const number = cell.adjacent;
     const alpha = cell.hint === null ? 1 : .55;
     context.globalAlpha = alpha;
     context.fillStyle = palette.text[Math.min(number, 8)] || "#edf1f7";
-    context.font = "700 15px 'DM Mono', monospace";
+    context.font = `700 ${Math.max(7, cellSize * .43)}px 'DM Mono', monospace`;
     context.textAlign = "center";
     context.textBaseline = "middle";
-    context.fillText(String(number), left + tileSize / 2, top + tileSize / 2 + 1);
+    context.fillText(String(number), left + cellSize / 2, top + cellSize / 2 + 1);
     context.globalAlpha = 1;
   }
 
   if (cell.hint !== null && !cell.revealed && cell.flagCount === 0) {
     context.fillStyle = cell.hint === 0 ? "#65d59a" : cell.hint >= .5 ? "#ff757d" : "#ffca70";
-    context.font = "500 10px 'DM Mono', monospace";
+    context.font = `500 ${Math.max(5, cellSize * .24)}px 'DM Mono', monospace`;
     context.textAlign = "center";
     context.textBaseline = "middle";
-    context.fillText(`${(cell.hint * 100).toFixed(1)}%`, left + tileSize / 2, top + tileSize / 2);
+    context.fillText(`${Math.round(cell.hint * 100)}%`, left + cellSize / 2, top + cellSize / 2);
   }
 }
 
 function draw() {
   if (!context) return;
-  context.clearRect(0, 0, board.width * (tileSize + gap), board.height * (tileSize + gap));
+  context.clearRect(0, 0,
+    board.width * cellSize + (board.width - 1) * gap,
+    board.height * cellSize + (board.height - 1) * gap);
   for (const cell of board.cells.flat()) drawCell(cell);
   drawExplosion();
 }
@@ -326,13 +389,13 @@ function drawExplosion() {
   context.save();
   context.globalCompositeOperation = "lighter";
 
-  const radius = 130 * progress;
+  const radius = cellSize * 4 * progress;
   context.beginPath();
   context.arc(explosion.x, explosion.y, radius, 0, Math.PI * 2);
   context.strokeStyle = `rgba(255, 169, 77, ${.9 * (1 - progress)})`;
-  context.lineWidth = 7 * (1 - progress) + .5;
+  context.lineWidth = cellSize * .16 * (1 - progress) + .5;
   context.shadowColor = "#ff8a37";
-  context.shadowBlur = 20 * (1 - progress);
+  context.shadowBlur = cellSize * .45 * (1 - progress);
   context.stroke();
 
   const sparkTime = elapsed;
@@ -347,7 +410,7 @@ function drawExplosion() {
     context.arc(x, y, particle.size * fade + .4, 0, Math.PI * 2);
     context.fillStyle = `rgba(${particle.color}, ${fade})`;
     context.shadowColor = `rgb(${particle.color})`;
-    context.shadowBlur = 11 * fade;
+    context.shadowBlur = cellSize * .25 * fade;
     context.fill();
   }
   context.restore();
@@ -392,13 +455,13 @@ function clearLossEffects() {
 function startExplosion(cell) {
   const colors = ["255, 112, 48", "255, 64, 54", "255, 204, 74"];
   explosion = {
-    x: cell.x * (tileSize + gap) + tileSize / 2,
-    y: cell.y * (tileSize + gap) + tileSize / 2,
+    x: cell.x * (cellSize + gap) + cellSize / 2,
+    y: cell.y * (cellSize + gap) + cellSize / 2,
     startedAt: performance.now(),
     particles: Array.from({ length: 35 }, (_, index) => ({
       angle: (Math.PI * 2 * index / 35) + (Math.random() - .5) * .22,
-      speed: 80 + Math.random() * 180,
-      size: 2 + Math.random() * 3.5,
+      speed: 30 + Math.random() * 150,
+      size: Math.max(1.2, cellSize * (.06 + Math.random() * .1)),
       gravity: 80 + Math.random() * 140,
       color: colors[index % colors.length]
     }))
@@ -432,8 +495,10 @@ function revealMineWave(onComplete) {
 
 function pointToCell(event) {
   const bounds = canvas.getBoundingClientRect();
-  const x = Math.floor((event.clientX - bounds.left) * canvas.width / bounds.width / (window.devicePixelRatio || 1) / (tileSize + gap));
-  const y = Math.floor((event.clientY - bounds.top) * canvas.height / bounds.height / (window.devicePixelRatio || 1) / (tileSize + gap));
+  const x = Math.floor((event.clientX - bounds.left) * canvas.width / bounds.width /
+    (window.devicePixelRatio || 1) / (cellSize + gap));
+  const y = Math.floor((event.clientY - bounds.top) * canvas.height / bounds.height /
+    (window.devicePixelRatio || 1) / (cellSize + gap));
   return board.cellAt(x, y);
 }
 
@@ -443,7 +508,12 @@ function showEndState(won, detonatedCell = null) {
     elapsed = 1;
     updateCounters();
   }
-  const recordSaved = won && saveWinningRecord(board.mode, elapsed);
+  if (won) {
+    soundManager.playVictory();
+  } else {
+    soundManager.playExplosion();
+  }
+  const recordSaved = won && saveWinningRecord(board.mode, boardSize, elapsed);
   document.querySelector("#overlay-icon").textContent = won ? "✦" : "◆";
   document.querySelector("#overlay-title").textContent = won ? "You made it." : "Mine triggered.";
   document.querySelector("#overlay-message").textContent = won
@@ -499,19 +569,74 @@ function applyRevealResult(result) {
 
 function handleChord(cell) {
   if (!cell) return;
+  if (cell.revealed && cell.adjacent > 0) soundManager.playChord();
   applyRevealResult(board.chord(cell.x, cell.y));
+}
+
+function toggleFlagAt(cell) {
+  if (!cell || !board.toggleFlag(cell.x, cell.y)) return false;
+  soundManager.playFlag();
+  clearChordHighlights();
+  board.clearHints();
+  updateCounters();
+  draw();
+  return true;
+}
+
+function stopTouchPress() {
+  if (touchPressTimer !== null) {
+    window.clearTimeout(touchPressTimer);
+    touchPressTimer = null;
+  }
+  activeTouchPress = false;
 }
 
 canvas.addEventListener("click", event => {
   if (event.button !== 0) return;
+  if (suppressTouchClick) {
+    event.preventDefault();
+    suppressTouchClick = false;
+    if (touchClickResetTimer !== null) {
+      window.clearTimeout(touchClickResetTimer);
+      touchClickResetTimer = null;
+    }
+    return;
+  }
   const cell = pointToCell(event);
   if (!cell) return;
+  if (touchAction === "flag") {
+    toggleFlagAt(cell);
+    return;
+  }
   if (cell.revealed) {
     handleChord(cell);
     return;
   }
-  applyRevealResult(board.reveal(cell.x, cell.y));
+  const result = board.reveal(cell.x, cell.y);
+  if (result.state !== "ignored" && result.state !== "lost") soundManager.playReveal();
+  applyRevealResult(result);
 });
+
+canvas.addEventListener("pointerdown", event => {
+  if (event.pointerType !== "touch" || event.button !== 0) return;
+  const cell = pointToCell(event);
+  if (!cell) return;
+  stopTouchPress();
+  activeTouchPress = true;
+  touchPressTimer = window.setTimeout(() => {
+    touchPressTimer = null;
+    suppressTouchClick = true;
+    ignoreContextMenuUntil = Date.now() + 1000;
+    if (touchClickResetTimer !== null) window.clearTimeout(touchClickResetTimer);
+    touchClickResetTimer = window.setTimeout(() => {
+      suppressTouchClick = false;
+      touchClickResetTimer = null;
+    }, 1000);
+    if (toggleFlagAt(cell) && typeof navigator.vibrate === "function") navigator.vibrate(12);
+  }, 350);
+});
+canvas.addEventListener("pointerup", stopTouchPress);
+canvas.addEventListener("pointercancel", stopTouchPress);
 
 canvas.addEventListener("mousedown", event => {
   if (event.button !== 1) return;
@@ -521,12 +646,9 @@ canvas.addEventListener("mousedown", event => {
 
 canvas.addEventListener("contextmenu", event => {
   event.preventDefault();
+  if (activeTouchPress || Date.now() < ignoreContextMenuUntil) return;
   const cell = pointToCell(event);
-  if (!cell || !board.toggleFlag(cell.x, cell.y)) return;
-  clearChordHighlights();
-  board.clearHints();
-  updateCounters();
-  draw();
+  toggleFlagAt(cell);
 });
 
 canvas.addEventListener("pointermove", event => {
@@ -536,6 +658,7 @@ canvas.addEventListener("pointermove", event => {
   if (MODES[board.mode].fog) draw();
 });
 canvas.addEventListener("pointerleave", () => {
+  stopTouchPress();
   cursor = null;
   if (MODES[board.mode].fog) draw();
 });
@@ -557,7 +680,14 @@ attachProbabilityHint({
   }
 });
 
-modeSelect.addEventListener("change", () => resetGame(modeSelect.value));
+modeSelect.addEventListener("change", () => resetGame(modeSelect.value, boardSize));
+for (const button of sizeButtons) {
+  button.addEventListener("click", () => resetGame(modeSelect.value, button.dataset.size));
+}
+touchActionButton.addEventListener("click", () => {
+  touchAction = touchAction === "reveal" ? "flag" : "reveal";
+  updateTouchAction();
+});
 document.querySelector("#restart").addEventListener("click", () => resetGame());
 document.querySelector("#play-again").addEventListener("click", () => resetGame());
 document.querySelector("#open-records").addEventListener("click", () => {
@@ -580,7 +710,10 @@ recordsDialog.addEventListener("click", event => {
 window.addEventListener("storage", event => {
   if (event.key === RECORDS_STORAGE_KEY && recordsDialog.open) renderRecordBook();
 });
+window.addEventListener("pointerdown", () => soundManager.unlock(), { once: true });
 window.addEventListener("resize", resizeCanvas);
+updateSizeButtons();
+updateTouchAction();
 const startupRecords = readRecordBook();
 if (startupRecords.error) {
   setRecordsMessage(startupRecords.error, true);

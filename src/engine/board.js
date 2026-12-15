@@ -1,14 +1,36 @@
 const CONFIG = {
-  classic: { width: 16, height: 16, mineCount: 32, maxMinesPerCell: 1 },
-  multi: { width: 16, height: 16, mineCount: 55, maxMinesPerCell: 3 },
-  fog: { width: 16, height: 16, mineCount: 32, maxMinesPerCell: 1 }
+  classic: { maxMinesPerCell: 1 },
+  multi: { maxMinesPerCell: 3 },
+  fog: { maxMinesPerCell: 1 }
 };
 
+export const BOARD_SIZES = Object.freeze({
+  small: Object.freeze({
+    label: "Small", width: 9, height: 9,
+    mineCounts: Object.freeze({ classic: 10, multi: 18, fog: 10 })
+  }),
+  medium: Object.freeze({
+    label: "Medium", width: 16, height: 16,
+    mineCounts: Object.freeze({ classic: 32, multi: 55, fog: 32 })
+  }),
+  large: Object.freeze({
+    label: "Large", width: 20, height: 20,
+    mineCounts: Object.freeze({ classic: 55, multi: 95, fog: 55 })
+  })
+});
+
 export class Board {
-  constructor(mode = "classic") {
+  constructor(mode = "classic", size = "medium") {
     if (!CONFIG[mode]) throw new RangeError(`Unknown game mode: ${mode}`);
+    if (!BOARD_SIZES[size]) throw new RangeError(`Unknown board size: ${size}`);
     this.mode = mode;
-    this.config = CONFIG[mode];
+    this.size = size;
+    this.config = {
+      ...CONFIG[mode],
+      width: BOARD_SIZES[size].width,
+      height: BOARD_SIZES[size].height,
+      mineCount: BOARD_SIZES[size].mineCounts[mode]
+    };
     this.reset();
   }
 

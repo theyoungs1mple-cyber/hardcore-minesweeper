@@ -26,6 +26,15 @@
               <option value="fog">Fog of War</option>
             </select>
           </label>
+          <div class="size-picker">
+            <span>BOARD SIZE</span>
+            <div class="size-segmented" role="group" aria-label="Board size">
+              <button class="size-option" type="button" data-size="small" aria-pressed="false">Small</button>
+              <button class="size-option" type="button" data-size="medium" aria-pressed="true">Medium</button>
+              <button class="size-option" type="button" data-size="large" aria-pressed="false">Large</button>
+            </div>
+          </div>
+          <button id="sound-toggle" class="sound-button" type="button" aria-label="Mute sounds">🔊</button>
           <button id="open-records" class="records-button" type="button">Records</button>
         </div>
       </header>
@@ -34,7 +43,7 @@
         <div class="game-header">
           <div class="stat">
             <span class="stat-icon mine-icon" aria-hidden="true">◆</span>
-            <div><span class="stat-label">MINES LEFT</span><strong id="mine-count">040</strong></div>
+            <div><span class="stat-label">MINES LEFT</span><strong id="mine-count">032</strong></div>
           </div>
           <button id="restart" class="restart" type="button" aria-label="Start a new game">↻</button>
           <div class="stat timer-stat">
@@ -53,6 +62,11 @@
               <button id="play-again" class="primary-button" type="button">Play again</button>
             </div>
           </div>
+        </div>
+
+        <div class="touch-actions">
+          <span>Touch action</span>
+          <button id="touch-action" class="touch-action-button" type="button" aria-pressed="false">Action: Reveal</button>
         </div>
 
         <footer class="game-footer">

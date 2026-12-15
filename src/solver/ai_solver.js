@@ -129,7 +129,9 @@ function solveComponent(component) {
 
 export function calculateFrontierProbabilities(board) {
   const frontier = collectFrontier(board);
-  const maxValue = board.mode === "multi" ? 3 : 1;
+  const maxValue = board.config
+    ? board.config.maxMinesPerCell
+    : board.mode === "multi" ? 3 : 1;
   const results = [];
 
   for (const component of splitComponents(frontier, maxValue)) {
