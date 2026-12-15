@@ -17,21 +17,24 @@
             <h1>Hardcore <span>Minesweeper</span></h1>
           </div>
         </div>
-        <label class="mode-picker">
-          <span>MODE</span>
-          <select id="difficulty" aria-label="Game mode">
-            <option value="classic">Classic</option>
-            <option value="multi">Multi-Mine</option>
-            <option value="fog">Fog of War</option>
-          </select>
-        </label>
+        <div class="top-actions">
+          <label class="mode-picker">
+            <span>MODE</span>
+            <select id="difficulty" aria-label="Game mode">
+              <option value="classic">Classic</option>
+              <option value="multi">Multi-Mine</option>
+              <option value="fog">Fog of War</option>
+            </select>
+          </label>
+          <button id="open-records" class="records-button" type="button">Records</button>
+        </div>
       </header>
 
       <section class="game-shell" aria-label="Minesweeper game">
         <div class="game-header">
           <div class="stat">
             <span class="stat-icon mine-icon" aria-hidden="true">◆</span>
-            <div><span class="stat-label">MINES LEFT</span><strong id="mine-count">000</strong></div>
+            <div><span class="stat-label">MINES LEFT</span><strong id="mine-count">040</strong></div>
           </div>
           <button id="restart" class="restart" type="button" aria-label="Start a new game">↻</button>
           <div class="stat timer-stat">
@@ -62,6 +65,24 @@
 
       <p class="page-note">A little luck. A lot of nerve.</p>
     </main>
+
+    <dialog id="records-dialog" class="records-dialog" aria-labelledby="records-title">
+      <section class="records-panel">
+        <header class="records-heading">
+          <div>
+            <p class="eyebrow">LOCAL LEADERBOARD</p>
+            <h2 id="records-title">Personal bests</h2>
+          </div>
+          <button id="close-records" class="close-button" type="button" aria-label="Close records">×</button>
+        </header>
+        <div id="records-list" class="records-list"></div>
+        <footer class="records-footer">
+          <p id="records-message" aria-live="polite">Records are saved on this device.</p>
+          <button id="clear-records" class="clear-button" type="button">Clear Records</button>
+        </footer>
+      </section>
+    </dialog>
+
     <script type="module" src="./src/ui/renderer.js"></script>
   </body>
 </html>

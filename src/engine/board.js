@@ -1,7 +1,7 @@
 const CONFIG = {
-  classic: { width: 16, height: 16, mineRate: 0.16, maxMinesPerCell: 1 },
-  multi: { width: 16, height: 16, mineRate: 0.14, maxMinesPerCell: 3 },
-  fog: { width: 16, height: 16, mineRate: 0.16, maxMinesPerCell: 1 }
+  classic: { width: 16, height: 16, mineCount: 32, maxMinesPerCell: 1 },
+  multi: { width: 16, height: 16, mineCount: 55, maxMinesPerCell: 3 },
+  fog: { width: 16, height: 16, mineCount: 32, maxMinesPerCell: 1 }
 };
 
 export class Board {
@@ -15,6 +15,8 @@ export class Board {
   reset() {
     const { width, height } = this.config;
     this.firstClick = true;
+    this.minesPlaced = false;
+    this.safeCellRevealed = false;
     this.gameOver = false;
     this.won = false;
     this.totalMineUnits = 0;
@@ -25,22 +27,14 @@ export class Board {
       }))
     );
 
-    for (const row of this.cells) {
-      for (const cell of row) {
-        if (Math.random() < this.config.mineRate) {
-          cell.mines = 1 + Math.floor(Math.random() * this.config.maxMinesPerCell);
-          this.totalMineUnits += cell.mines;
-          this.totalMineCells += 1;
-        }
-      }
-    }
     this.#calculateNumbers();
   }
 
   get width() { return this.config.width; }
   get height() { return this.config.height; }
   get minesRemaining() {
-    return this.totalMineUnits - this.cells.flat().reduce((sum, cell) => sum + cell.flagCount, 0);
+    const mineTotal = this.minesPlaced ? this.totalMineUnits : this.config.mineCount;
+    return mineTotal - this.cells.flat().reduce((sum, cell) => sum + cell.flagCount, 0);
   }
 
   cellAt(x, y) {
@@ -67,13 +61,9 @@ export class Board {
     const start = this.cellAt(x, y);
     if (!start || start.revealed || start.flagCount > 0) return { state: "ignored", cells: [] };
 
-    if (this.firstClick) {
+    if (!this.minesPlaced) {
+      this.#placeMines(start);
       this.firstClick = false;
-      if (start.mines) {
-        this.totalMineUnits -= start.mines;
-        this.totalMineCells -= 1;
-        start.mines = 0;
-      }
       this.#calculateNumbers();
     }
     if (start.mines > 0) {
@@ -99,9 +89,16 @@ export class Board {
         }
       }
     }
+    if (revealed.length > 0) this.safeCellRevealed = true;
+    const won = this.checkWin();
+    return { state: won ? "won" : "revealed", cells: revealed };
+  }
+
+  checkWin() {
+    if (!this.minesPlaced || !this.safeCellRevealed || (this.gameOver && !this.won)) return false;
     this.won = this.cells.flat().every(cell => cell.mines > 0 || cell.revealed);
     if (this.won) this.gameOver = true;
-    return { state: this.won ? "won" : "revealed", cells: revealed };
+    return this.won;
   }
 
   chord(x, y) {
@@ -146,6 +143,44 @@ export class Board {
     for (const cell of this.cells.flat()) {
       cell.adjacent = this.neighbors(cell.x, cell.y).reduce((sum, neighbor) => sum + neighbor.mines, 0);
     }
+  }
+
+  #placeMines(safeCell) {
+    const candidates = this.cells.flat().filter(cell =>
+      Math.abs(cell.x - safeCell.x) > 1 || Math.abs(cell.y - safeCell.y) > 1
+    );
+    for (let index = candidates.length - 1; index > 0; index -= 1) {
+      const swapIndex = Math.floor(Math.random() * (index + 1));
+      [candidates[index], candidates[swapIndex]] = [candidates[swapIndex], candidates[index]];
+    }
+
+    let remainingMines = this.config.mineCount;
+    const maxPerCell = this.config.maxMinesPerCell;
+    for (let index = 0; remainingMines > 0; index += 1) {
+      const cellsLeft = candidates.length - index;
+      const minForCell = Math.max(1, remainingMines - maxPerCell * (cellsLeft - 1));
+      const maxForCell = Math.min(maxPerCell, remainingMines);
+      const mineUnits = minForCell + Math.floor(Math.random() * (maxForCell - minForCell + 1));
+      candidates[index].mines = mineUnits;
+      this.totalMineUnits += mineUnits;
+      this.totalMineCells += 1;
+      remainingMines -= mineUnits;
+    }
+    this.minesPlaced = true;
+  }
+
+  getUnrevealedUnflaggedMines() {
+    return this.cells.flat().filter(cell =>
+      cell.mines > 0 && !cell.revealed && cell.flagCount === 0
+    );
+  }
+
+  revealChainMine(x, y) {
+    if (!this.gameOver) return false;
+    const cell = this.cellAt(x, y);
+    if (!cell || cell.mines === 0 || cell.revealed || cell.flagCount > 0) return false;
+    cell.revealed = true;
+    return true;
   }
 }
 

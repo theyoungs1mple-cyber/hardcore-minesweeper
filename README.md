@@ -20,6 +20,8 @@ Then visit `http://localhost:8000`.
 
 The first revealed cell is always safe. Revealing an empty cell uses a breadth-first flood fill. Right-click a covered cell to flag it; in Multi-Mine, repeated right-clicks cycle between zero and one to three flags. The mine counter subtracts the exact number of flagged mine units. Click or middle-click a revealed number to chord: if neighboring flag counts match the clue, its remaining neighbors are revealed; otherwise, those cells briefly highlight. A wrong flag can expose a mine.
 
+Winning games are saved to the browser's local storage. Open **Records** to view the five fastest completion times for each mode or clear the saved records.
+
 ## AI probability hint
 
 After revealing clues, use **AI probability hint** to calculate exact mine probabilities for hidden frontier cells. The solver enumerates assignments that satisfy the visible clue constraints, independently for each connected frontier component. Flagged neighboring cells are treated as known mine units. A percentage is shown on each frontier tile; these probabilities use the observed clues and do not infer a global mine-count prior.
